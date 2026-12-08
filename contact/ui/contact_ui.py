@@ -807,43 +807,8 @@ def handle_pagedown() -> None:
     draw_window_arrows(ui_state.current_window)
 
 
-def handle_leftright(char: int) -> None:
-    """Handle left/right key events to switch between windows."""
-    delta = -1 if char == curses.KEY_LEFT else 1
-    if ui_state.input_focused:
-        ui_state.input_cursor = max(0, min(len(input_text), ui_state.input_cursor + delta))
-        return
-    old_window = ui_state.current_window
-    ui_state.current_window = (ui_state.current_window + delta) % 3
-    if ui_state.single_pane_mode:
-        handle_resize(root_win, False)
-        return
-
-    refresh_main_window(old_window, selected=False)
-
-    if not ui_state.single_pane_mode:
-        draw_window_arrows(old_window)
-
-    refresh_main_window(ui_state.current_window, selected=True)
-    draw_window_arrows(ui_state.current_window)
-    if ui_state.current_window == 1:
-        draw_messages_window(True)
-    refresh_message_highlight()
-
-
-def handle_function_keys(char: int) -> None:
-    """Switch windows using F1/F2/F3."""
-    if ui_state.input_focused:
-        leave_message_input()
-    if char == curses.KEY_F1:
-        target = 0
-    elif char == curses.KEY_F2:
-        target = 1
-    elif char == curses.KEY_F3:
-        target = 2
-    else:
-        return
-
+def switch_window(target: int) -> None:
+    """Switch the active main window to target (0=conversations, 1=messages, 2=nodes)."""
     old_window = ui_state.current_window
 
     if target == old_window:
@@ -864,6 +829,35 @@ def handle_function_keys(char: int) -> None:
     if ui_state.current_window == 1:
         draw_messages_window(True)
     refresh_message_highlight()
+
+
+def handle_leftright(char: int) -> None:
+    """Handle left/right key events to switch between windows."""
+    delta = -1 if char == curses.KEY_LEFT else 1
+    if ui_state.input_focused:
+        if not input_text:
+            leave_message_input()
+            switch_window(0 if char == curses.KEY_LEFT else 2)
+            return
+        ui_state.input_cursor = max(0, min(len(input_text), ui_state.input_cursor + delta))
+        return
+    switch_window((ui_state.current_window + delta) % 3)
+
+
+def handle_function_keys(char: int) -> None:
+    """Switch windows using F1/F2/F3."""
+    if ui_state.input_focused:
+        leave_message_input()
+    if char == curses.KEY_F1:
+        target = 0
+    elif char == curses.KEY_F2:
+        target = 1
+    elif char == curses.KEY_F3:
+        target = 2
+    else:
+        return
+
+    switch_window(target)
 
 
 def handle_enter(input_text: str) -> str:
