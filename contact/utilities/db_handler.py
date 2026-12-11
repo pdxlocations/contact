@@ -1,8 +1,9 @@
+from contextlib import contextmanager
 import sqlite3
 import time
 import logging
 from datetime import datetime
-from typing import Optional, Union, Dict
+from typing import Iterator, Optional, Union, Dict
 
 from contact.utilities.utils import build_reply_prefix, decimal_to_hex
 import contact.ui.default_config as config
@@ -12,6 +13,20 @@ from contact.utilities.shared_state import ui_state, interface_state
 
 
 MESSAGE_PAGE_SIZE = 100
+DB_TIMEOUT_SECONDS = 10.0
+DB_BUSY_TIMEOUT_MS = 10000
+
+
+@contextmanager
+def get_db_connection() -> Iterator[sqlite3.Connection]:
+    """Yield an SQLite connection configured with the standard busy timeout."""
+    db_connection = sqlite3.connect(config.db_file_path, timeout=DB_TIMEOUT_SECONDS)
+    try:
+        db_connection.execute(f"PRAGMA busy_timeout={DB_BUSY_TIMEOUT_MS}")
+        with db_connection:
+            yield db_connection
+    finally:
+        db_connection.close()
 
 
 def get_table_name(channel: str) -> str:
@@ -51,8 +66,7 @@ def save_message_to_db(
         """
         ensure_table_exists(quoted_table_name, schema)
 
-        with sqlite3.connect(config.db_file_path, timeout=10.0) as db_connection:
-            db_connection.execute("PRAGMA busy_timeout=10000")
+        with get_db_connection() as db_connection:
             db_cursor = db_connection.cursor()
             _ensure_message_columns(db_cursor, quoted_table_name)
             if timestamp is None:
@@ -77,8 +91,7 @@ def save_message_to_db(
 
 def update_ack_nak(channel: str, timestamp: int, message: str, ack: str) -> None:
     try:
-        with sqlite3.connect(config.db_file_path, timeout=10.0) as db_connection:
-            db_connection.execute("PRAGMA busy_timeout=10000")
+        with get_db_connection() as db_connection:
             db_cursor = db_connection.cursor()
             update_query = f"""
                 UPDATE {get_table_name(channel)}
@@ -160,8 +173,7 @@ def _load_node_names(db_cursor):
 def load_messages_from_db(page_size: int = MESSAGE_PAGE_SIZE) -> None:
     """Load messages from the database for all channels and update ui_state.all_messages and ui_state.channel_list."""
     try:
-        with sqlite3.connect(config.db_file_path, timeout=10.0) as db_connection:
-            db_connection.execute("PRAGMA busy_timeout=10000")
+        with get_db_connection() as db_connection:
             db_cursor = db_connection.cursor()
 
             query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE ?"
@@ -222,8 +234,7 @@ def load_older_messages(channel, page_size: int = MESSAGE_PAGE_SIZE) -> int:
         return 0
 
     try:
-        with sqlite3.connect(config.db_file_path, timeout=10.0) as db_connection:
-            db_connection.execute("PRAGMA busy_timeout=10000")
+        with get_db_connection() as db_connection:
             db_cursor = db_connection.cursor()
             query = f"""
                 SELECT rowid, user_id, message_text, timestamp, ack_type, packet_id, reply_id
@@ -319,8 +330,7 @@ def update_node_info_in_db(
     try:
         ensure_node_table_exists()  # Ensure the table exists before any operation
 
-        with sqlite3.connect(config.db_file_path, timeout=10.0) as db_connection:
-            db_connection.execute("PRAGMA busy_timeout=10000")
+        with get_db_connection() as db_connection:
             db_cursor = db_connection.cursor()
             table_name = f'"{interface_state.myNodeNum}_nodedb"'  # Quote in case of numeric names
 
@@ -404,8 +414,7 @@ def ensure_node_table_exists() -> None:
 def ensure_table_exists(table_name: str, schema: str) -> None:
     """Ensure the given table exists in the database."""
     try:
-        with sqlite3.connect(config.db_file_path, timeout=10.0) as db_connection:
-            db_connection.execute("PRAGMA busy_timeout=10000")
+        with get_db_connection() as db_connection:
             db_cursor = db_connection.cursor()
             create_table_query = f"CREATE TABLE IF NOT EXISTS {table_name} ({schema})"
             db_cursor.execute(create_table_query)
@@ -425,8 +434,7 @@ def get_name_from_database(user_id: int, type: str = "long") -> str:
     :return: The retrieved name or the hex of the user id
     """
     try:
-        with sqlite3.connect(config.db_file_path, timeout=10.0) as db_connection:
-            db_connection.execute("PRAGMA busy_timeout=10000")
+        with get_db_connection() as db_connection:
             db_cursor = db_connection.cursor()
 
             # Construct table name
@@ -454,8 +462,7 @@ def get_name_from_database(user_id: int, type: str = "long") -> str:
 
 def is_chat_archived(user_id: int) -> int:
     try:
-        with sqlite3.connect(config.db_file_path, timeout=10.0) as db_connection:
-            db_connection.execute("PRAGMA busy_timeout=10000")
+        with get_db_connection() as db_connection:
             db_cursor = db_connection.cursor()
             table_name = f"{str(interface_state.myNodeNum)}_nodedb"
             nodeinfo_table = f'"{table_name}"'
